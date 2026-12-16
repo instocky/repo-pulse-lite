@@ -49,13 +49,13 @@ def test_bootstrap_and_select_latest_snapshot_orders_by_stars(workspace_tmp_path
     assert rows[0]["owner_login"] == "octo"
 
 
-def _freeze_at(monkeypatch, day: int):
+def _freeze_at(monkeypatch, day: int, hour: int = 10):
     from datetime import datetime, timezone
 
     class _FrozenDateTime:
         @staticmethod
         def now(_tz):
-            return datetime(2026, 8, day, 10, 0, 0, tzinfo=timezone.utc)
+            return datetime(2026, 8, day, hour, 0, 0, tzinfo=timezone.utc)
 
     monkeypatch.setattr("db.datetime", _FrozenDateTime)
 
@@ -78,6 +78,22 @@ def test_select_star_history_orders_by_repo_then_snapshot(workspace_tmp_path, mo
         (1, "2026-08-02", 10),
         (1, "2026-08-03", 15),
         (2, "2026-08-03", 3),
+    ]
+
+
+def test_select_star_history_keeps_latest_snapshot_per_day(workspace_tmp_path, monkeypatch):
+    database_path = workspace_tmp_path / "pulse.db"
+    bootstrap(database_path)
+
+    _freeze_at(monkeypatch, 2, hour=10)
+    insert_snapshot(database_path, [_repo(1, "octo/alpha", 10)])
+    _freeze_at(monkeypatch, 2, hour=18)
+    insert_snapshot(database_path, [_repo(1, "octo/alpha", 12)])
+
+    history = select_star_history(database_path)
+
+    assert [(row["repo_id"], row["date"], row["stargazers_count"]) for row in history] == [
+        (1, "2026-08-02", 12),
     ]
 
 

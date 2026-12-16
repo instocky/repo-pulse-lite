@@ -256,7 +256,13 @@ def select_star_history(database_path: Path) -> list[dict[str, Any]]:
                 substr(snapshot_at, 1, 10) AS date,
                 stargazers_count
             FROM snapshots
-            ORDER BY repo_id, snapshot_at
+            WHERE snapshot_at = (
+                SELECT MAX(latest.snapshot_at)
+                FROM snapshots AS latest
+                WHERE latest.repo_id = snapshots.repo_id
+                  AND substr(latest.snapshot_at, 1, 10) = substr(snapshots.snapshot_at, 1, 10)
+            )
+            ORDER BY repo_id, date
             """
         ).fetchall()
 

@@ -352,7 +352,7 @@ def _build_html(
         }},
         deltaText(value) {{
           if (value === null || value === undefined) return \"n/a\";
-          return `${{value >= 0 ? \"+\" : \"\"}}${{value.toLocaleString()}}`;
+          return `${{value >= 0 ? \"+\" : \"\"}}${{value.toLocaleString('en-US')}}`;
         }},
         relativeGrowth(row) {{
           if (row.delta_7d == null) return null;
@@ -418,7 +418,7 @@ def _build_html(
           if (!f || !l) return '';
           const d = l.stars - f.stars;
           const pct = f.stars ? (d * 100 / f.stars).toFixed(1) : '0.0';
-          return `${{d >= 0 ? '+' : ''}}${{d.toLocaleString()}} (${{d >= 0 ? '+' : ''}}${{pct}}%)`;
+          return `${{d >= 0 ? '+' : ''}}${{d.toLocaleString('en-US')}} (${{d >= 0 ? '+' : ''}}${{pct}}%)`;
         }},
         repoName(row) {{
           if (!row.full_name) return \"\";
@@ -735,7 +735,7 @@ def _build_html(
                       title=\"Show star growth\"
                       :aria-label=\"'Show star history for ' + row.full_name\"
                       @click.stop=\"openStars(row)\"
-                      x-text=\"row.stargazers_count.toLocaleString()\"
+                      x-text=\"row.stargazers_count.toLocaleString('en-US')\"
                     ></button>
                   </td>
                   <td class=\"font-semibold\" :class=\"deltaClass(row.today_delta)\" x-text=\"deltaText(row.today_delta)\"></td>
@@ -813,7 +813,7 @@ def _build_html(
                   <td>
                     <a :href=\"row.html_url\" target=\"_blank\" rel=\"noopener noreferrer\" class=\"link link-primary font-semibold\" x-text=\"row.full_name\"></a>
                   </td>
-                  <td x-text=\"row.stargazers_count.toLocaleString()\"></td>
+                  <td x-text=\"row.stargazers_count.toLocaleString('en-US')\"></td>
                   <td class=\"font-semibold\" :class=\"deltaClass(row.today_delta)\" x-text=\"deltaText(row.today_delta)\"></td>
                   <td class=\"font-semibold\" :class=\"deltaClass(row.delta_7d)\" x-text=\"deltaText(row.delta_7d)\"></td>
                   <td class=\"font-semibold\" :class=\"deltaClass(row.delta_30d)\" x-text=\"deltaText(row.delta_30d)\"></td>
@@ -863,7 +863,7 @@ def _build_html(
                   <td>
                     <a :href=\"row.html_url\" target=\"_blank\" rel=\"noopener noreferrer\" class=\"link link-info font-semibold\" x-text=\"row.full_name\"></a>
                   </td>
-                  <td x-text=\"row.stargazers_count.toLocaleString()\"></td>
+                  <td x-text=\"row.stargazers_count.toLocaleString('en-US')\"></td>
                   <td x-text=\"row.language || 'Unknown'\"></td>
                   <td class=\"text-base-content/60\" x-text=\"formatDate(row.pushed_at) || formatDate(row.updated_at) || '-'\"></td>
                 </tr>
@@ -881,7 +881,7 @@ def _build_html(
         </form>
         <h3 class=\"text-lg font-bold pr-10\" x-text=\"selectedRepo ? selectedRepo.full_name : ''\"></h3>
         <p class=\"mt-1 text-sm text-base-content/60\">
-          <span class=\"font-semibold text-base-content\" x-text=\"starLast() ? starLast().stars.toLocaleString() : ''\"></span> stars
+          <span class=\"font-semibold text-base-content\" x-text=\"starLast() ? starLast().stars.toLocaleString('en-US') : ''\"></span> stars
           <span x-show=\"starSeries().length >= 2\">
             · <span class=\"font-semibold text-success\" x-text=\"starDeltaText()\"></span>
             since <span x-text=\"starFirst() ? starFirst().date : ''\"></span>
@@ -892,7 +892,7 @@ def _build_html(
             <polygon :points=\"chartArea()\" fill=\"currentColor\" stroke=\"none\" class=\"text-primary opacity-15\"></polygon>
             <polyline :points=\"chartLine()\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linejoin=\"round\" stroke-linecap=\"round\" class=\"text-primary\"></polyline>
             <circle :cx=\"starPoints().length ? starPoints()[starPoints().length - 1].x : 0\" :cy=\"starPoints().length ? starPoints()[starPoints().length - 1].y : 0\" r=\"4\" fill=\"currentColor\" class=\"text-primary\"></circle>
-            <text x=\"28\" y=\"18\" class=\"fill-current text-xs font-semibold\" x-text=\"starLast() ? starLast().stars.toLocaleString() : ''\"></text>
+            <text x=\"28\" y=\"18\" class=\"fill-current text-xs font-semibold\" x-text=\"starLast() ? starLast().stars.toLocaleString('en-US') : ''\"></text>
             <text x=\"28\" y=\"214\" class=\"fill-current text-xs opacity-60\" x-text=\"starFirst() ? starFirst().date : ''\"></text>
             <text x=\"532\" y=\"214\" text-anchor=\"end\" class=\"fill-current text-xs opacity-60\" x-text=\"starLast() ? starLast().date : ''\"></text>
           </svg>
