@@ -1,8 +1,13 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import sqlite3
 
-from db import bootstrap, insert_snapshot, select_latest_snapshot
+from db import (
+    bootstrap,
+    insert_snapshot,
+    select_latest_snapshot,
+    select_star_history,
+)
 
 
 def _repo(repo_id: int, full_name: str, stars: int) -> dict[str, object]:
@@ -42,6 +47,38 @@ def test_bootstrap_and_select_latest_snapshot_orders_by_stars(workspace_tmp_path
     assert [row["full_name"] for row in rows] == ["octo/bravo", "octo/alpha"]
     assert rows[0]["stargazers_count"] == 25
     assert rows[0]["owner_login"] == "octo"
+
+
+def _freeze_at(monkeypatch, day: int):
+    from datetime import datetime, timezone
+
+    class _FrozenDateTime:
+        @staticmethod
+        def now(_tz):
+            return datetime(2026, 8, day, 10, 0, 0, tzinfo=timezone.utc)
+
+    monkeypatch.setattr("db.datetime", _FrozenDateTime)
+
+
+def test_select_star_history_orders_by_repo_then_snapshot(workspace_tmp_path, monkeypatch):
+    database_path = workspace_tmp_path / "pulse.db"
+    bootstrap(database_path)
+
+    _freeze_at(monkeypatch, 2)
+    insert_snapshot(database_path, [_repo(1, "octo/alpha", 10)])
+    _freeze_at(monkeypatch, 3)
+    insert_snapshot(
+        database_path,
+        [_repo(1, "octo/alpha", 15), _repo(2, "octo/bravo", 3)],
+    )
+
+    history = select_star_history(database_path)
+
+    assert [(row["repo_id"], row["date"], row["stargazers_count"]) for row in history] == [
+        (1, "2026-08-02", 10),
+        (1, "2026-08-03", 15),
+        (2, "2026-08-03", 3),
+    ]
 
 
 def test_insert_snapshot_rejects_duplicate_repo_within_same_timestamp(workspace_tmp_path, monkeypatch):

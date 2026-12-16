@@ -64,3 +64,33 @@ def test_report_html_links_both_favicon_schemes(workspace_tmp_path):
     assert 'href="favicon-dark.svg"' in html_text
     assert 'media="(prefers-color-scheme: dark)"' in html_text
     assert 'href="favicon.ico"' in html_text
+
+
+def test_report_embeds_star_history_and_stars_modal(workspace_tmp_path, monkeypatch):
+    database_path = workspace_tmp_path / "pulse.db"
+    output_path = workspace_tmp_path / "index.html"
+    bootstrap(database_path)
+
+    def freeze(day: int) -> None:
+        from datetime import datetime, timezone
+
+        class _FrozenDateTime:
+            @staticmethod
+            def now(_tz):
+                return datetime(2026, 8, day, 10, 0, 0, tzinfo=timezone.utc)
+
+        monkeypatch.setattr("db.datetime", _FrozenDateTime)
+
+    freeze(2)
+    insert_snapshot(database_path, [_repo(1, "octo/alpha", 10)])
+    freeze(3)
+    insert_snapshot(database_path, [_repo(1, "octo/alpha", 15)])
+
+    write_report(database_path, output_path)
+    html_text = output_path.read_text(encoding="utf-8")
+
+    assert 'id="stars-dialog"' in html_text
+    assert 'openStars(row)' in html_text
+    assert '"star_history"' in html_text
+    assert "[0, 10]" in html_text
+    assert "[1, 15]" in html_text

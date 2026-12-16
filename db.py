@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import sqlite3
 from contextlib import closing
@@ -240,6 +240,24 @@ def select_recently_updated(database_path: Path, limit: int = 10) -> list[dict[s
             LIMIT ?
             """,
             (limit,),
+        ).fetchall()
+
+    return [dict(row) for row in rows]
+
+
+def select_star_history(database_path: Path) -> list[dict[str, Any]]:
+    """Per-repo star counts over time (date only), oldest first."""
+    with closing(sqlite3.connect(database_path)) as connection:
+        connection.row_factory = sqlite3.Row
+        rows = connection.execute(
+            """
+            SELECT
+                repo_id,
+                substr(snapshot_at, 1, 10) AS date,
+                stargazers_count
+            FROM snapshots
+            ORDER BY repo_id, snapshot_at
+            """
         ).fetchall()
 
     return [dict(row) for row in rows]

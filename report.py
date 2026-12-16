@@ -8,7 +8,12 @@ from statistics import mean
 import subprocess
 from typing import Any
 
-from db import select_latest_growth, select_recently_updated, select_top_growth
+from db import (
+    select_latest_growth,
+    select_recently_updated,
+    select_star_history,
+    select_top_growth,
+)
 
 
 # Favicon assets shipped next to the report. The report is served from a
@@ -24,9 +29,10 @@ def write_report(database_path: Path, output_path: Path) -> int:
 
     top_growth = select_top_growth(database_path)
     recent_updates = select_recently_updated(database_path)
+    star_history = _build_star_history(select_star_history(database_path))
     figure_html = _build_chart(rows)
     output_path.write_text(
-        _build_html(rows, top_growth, recent_updates, figure_html),
+        _build_html(rows, top_growth, recent_updates, star_history, figure_html),
         encoding="utf-8",
     )
     _publish_favicons(output_path.parent)
@@ -74,10 +80,25 @@ def _build_chart(rows: list[dict[str, Any]]) -> str:
     return figure.to_html(full_html=False, include_plotlyjs=True)
 
 
+def _build_star_history(history_rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Compact per-repo series for the stars modal: shared date axis +
+    [date_index, stargazers_count] points per repo_id (string keys for JSON)."""
+    dates = sorted({row["date"] for row in history_rows})
+    date_index = {date: index for index, date in enumerate(dates)}
+    series: dict[str, list[list[int]]] = {}
+    for row in history_rows:
+        key = str(row["repo_id"])
+        series.setdefault(key, []).append(
+            [date_index[row["date"]], row["stargazers_count"]]
+        )
+    return {"dates": dates, "series": series}
+
+
 def _build_html(
     rows: list[dict[str, Any]],
     top_growth: list[dict[str, Any]],
     recent_updates: list[dict[str, Any]],
+    star_history: dict[str, Any],
     figure_html: str,
 ) -> str:
     snapshot_at = rows[0]["snapshot_at"]
@@ -108,6 +129,7 @@ def _build_html(
             "rows": rows,
             "top_growth": top_growth,
             "recent_updates": recent_updates,
+            "star_history": star_history,
         },
         ensure_ascii=False,
     ).replace("</", "<\\/")
@@ -145,6 +167,8 @@ def _build_html(
         rows: payload.rows,
         topGrowth: payload.top_growth,
         recentUpdates: payload.recent_updates,
+        starHistory: payload.star_history || {{ dates: [], series: {{}} }},
+        selectedRepo: null,
         search: \"\",
         language: \"all\",
         sortKey: \"delta_30d\",
@@ -348,6 +372,53 @@ def _build_html(
           if (g > 0) return \"text-success\";
           if (g < 0) return \"text-error\";
           return \"text-base-content/50\";
+        }},
+        openStars(row) {{
+          this.selectedRepo = row;
+          const dialog = document.getElementById('stars-dialog');
+          if (dialog && !dialog.open) dialog.showModal();
+        }},
+        closeStars() {{
+          const dialog = document.getElementById('stars-dialog');
+          if (dialog && dialog.open) dialog.close();
+        }},
+        starSeries() {{
+          if (!this.selectedRepo) return [];
+          const raw = this.starHistory.series[this.selectedRepo.repo_id] || [];
+          return raw.map(([idx, stars]) => ({{ date: this.starHistory.dates[idx], stars }}));
+        }},
+        starPoints() {{
+          const s = this.starSeries();
+          if (!s.length) return [];
+          const W = 560, H = 220, P = 28;
+          const times = s.map((p) => Date.parse(p.date));
+          const t0 = Math.min(...times), t1 = Math.max(...times);
+          const ys = s.map((p) => p.stars);
+          let ymin = Math.min(...ys), ymax = Math.max(...ys);
+          if (ymax === ymin) {{ ymax += 1; ymin -= 1; }}
+          return s.map((p, i) => ({{
+            date: p.date, stars: p.stars,
+            x: t1 === t0 ? W / 2 : P + (times[i] - t0) * (W - 2 * P) / (t1 - t0),
+            y: H - P - (p.stars - ymin) * (H - 2 * P) / (ymax - ymin),
+          }}));
+        }},
+        chartLine() {{
+          return this.starPoints().map((p) => `${{p.x.toFixed(1)}},${{p.y.toFixed(1)}}`).join(' ');
+        }},
+        chartArea() {{
+          const pts = this.starPoints();
+          if (pts.length < 2) return '';
+          const line = pts.map((p) => `${{p.x.toFixed(1)}},${{p.y.toFixed(1)}}`).join(' ');
+          return `${{line}} ${{pts[pts.length - 1].x.toFixed(1)}},192 ${{pts[0].x.toFixed(1)}},192`;
+        }},
+        starFirst() {{ return this.starSeries()[0] || null; }},
+        starLast() {{ const s = this.starSeries(); return s.length ? s[s.length - 1] : null; }},
+        starDeltaText() {{
+          const f = this.starFirst(), l = this.starLast();
+          if (!f || !l) return '';
+          const d = l.stars - f.stars;
+          const pct = f.stars ? (d * 100 / f.stars).toFixed(1) : '0.0';
+          return `${{d >= 0 ? '+' : ''}}${{d.toLocaleString()}} (${{d >= 0 ? '+' : ''}}${{pct}}%)`;
         }},
         repoName(row) {{
           if (!row.full_name) return \"\";
@@ -657,7 +728,16 @@ def _build_html(
                       <p class=\"line-clamp-1 text-xs text-base-content/60 leading-tight\" x-text=\"description(row)\"></p>
                     </div>
                   </td>
-                  <td x-text=\"row.stargazers_count.toLocaleString()\"></td>
+                  <td>
+                    <button
+                      type=\"button\"
+                      class=\"btn btn-ghost btn-xs -ml-1 px-1 font-semibold hover:text-primary\"
+                      title=\"Show star growth\"
+                      :aria-label=\"'Show star history for ' + row.full_name\"
+                      @click.stop=\"openStars(row)\"
+                      x-text=\"row.stargazers_count.toLocaleString()\"
+                    ></button>
+                  </td>
                   <td class=\"font-semibold\" :class=\"deltaClass(row.today_delta)\" x-text=\"deltaText(row.today_delta)\"></td>
                   <td class=\"font-semibold\" :class=\"deltaClass(row.delta_7d)\" x-text=\"deltaText(row.delta_7d)\"></td>
                   <td class=\"font-semibold\" :class=\"deltaClass(row.delta_30d)\" x-text=\"deltaText(row.delta_30d)\"></td>
@@ -793,6 +873,43 @@ def _build_html(
         </div>
       </section>
     </section>
+
+    <dialog id=\"stars-dialog\" class=\"modal\" @click=\"if ($event.target.id === 'stars-dialog') closeStars()\">
+      <div class=\"modal-box max-w-2xl\" x-show=\"selectedRepo\">
+        <form method=\"dialog\">
+          <button class=\"btn btn-sm btn-circle btn-ghost absolute right-3 top-3\" aria-label=\"Close\" @click.prevent=\"closeStars()\">✕</button>
+        </form>
+        <h3 class=\"text-lg font-bold pr-10\" x-text=\"selectedRepo ? selectedRepo.full_name : ''\"></h3>
+        <p class=\"mt-1 text-sm text-base-content/60\">
+          <span class=\"font-semibold text-base-content\" x-text=\"starLast() ? starLast().stars.toLocaleString() : ''\"></span> stars
+          <span x-show=\"starSeries().length >= 2\">
+            · <span class=\"font-semibold text-success\" x-text=\"starDeltaText()\"></span>
+            since <span x-text=\"starFirst() ? starFirst().date : ''\"></span>
+          </span>
+        </p>
+        <template x-if=\"starSeries().length >= 2\">
+          <svg viewBox=\"0 0 560 220\" class=\"mt-4 h-auto w-full\" role=\"img\" aria-label=\"Star growth chart\">
+            <polygon :points=\"chartArea()\" fill=\"currentColor\" stroke=\"none\" class=\"text-primary opacity-15\"></polygon>
+            <polyline :points=\"chartLine()\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linejoin=\"round\" stroke-linecap=\"round\" class=\"text-primary\"></polyline>
+            <circle :cx=\"starPoints().length ? starPoints()[starPoints().length - 1].x : 0\" :cy=\"starPoints().length ? starPoints()[starPoints().length - 1].y : 0\" r=\"4\" fill=\"currentColor\" class=\"text-primary\"></circle>
+            <text x=\"28\" y=\"18\" class=\"fill-current text-xs font-semibold\" x-text=\"starLast() ? starLast().stars.toLocaleString() : ''\"></text>
+            <text x=\"28\" y=\"214\" class=\"fill-current text-xs opacity-60\" x-text=\"starFirst() ? starFirst().date : ''\"></text>
+            <text x=\"532\" y=\"214\" text-anchor=\"end\" class=\"fill-current text-xs opacity-60\" x-text=\"starLast() ? starLast().date : ''\"></text>
+          </svg>
+        </template>
+        <template x-if=\"starSeries().length < 2\">
+          <p class=\"py-8 text-center text-sm text-base-content/60\">Not enough history yet — <span x-text=\"starSeries().length\"></span> snapshot(s) recorded.</p>
+        </template>
+        <div class=\"modal-action\">
+          <form method=\"dialog\">
+            <button class=\"btn btn-sm\" @click.prevent=\"closeStars()\">Close</button>
+          </form>
+        </div>
+      </div>
+      <form method=\"dialog\" class=\"modal-backdrop\">
+        <button @click.prevent=\"closeStars()\">close</button>
+      </form>
+    </dialog>
   </main>
 </body>
 </html>
